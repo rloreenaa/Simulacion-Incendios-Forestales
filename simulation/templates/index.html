@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Simulación de Incendios Forestales</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #1a1a2e;
+      color: #eee;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    h1 {
+      font-size: 1.6rem;
+      margin-bottom: 20px;
+      color: #e2a84b;
+      text-align: center;
+    }
+
+    .container {
+      display: flex;
+      gap: 24px;
+      flex-wrap: wrap;
+      justify-content: center;
+      width: 100%;
+      max-width: 1200px;
+    }
+
+    .panel {
+      background: #16213e;
+      border-radius: 12px;
+      padding: 20px;
+      flex: 1;
+      min-width: 280px;
+      max-width: 340px;
+    }
+
+    .panel h2 {
+      font-size: 1rem;
+      color: #e2a84b;
+      margin-bottom: 14px;
+      border-bottom: 1px solid #2a2a5e;
+      padding-bottom: 6px;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 0.85rem;
+      color: #aaa;
+    }
+
+    input[type="number"], input[type="text"] {
+      width: 100%;
+      padding: 8px 10px;
+      margin-bottom: 12px;
+      background: #0f3460;
+      border: 1px solid #2a2a6e;
+      border-radius: 6px;
+      color: #eee;
+      font-size: 0.9rem;
+    }
+
+    button {
+      width: 100%;
+      padding: 9px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.9rem;
+      font-weight: 600;
+      margin-bottom: 8px;
+      transition: opacity 0.2s;
+    }
+    button:hover { opacity: 0.85; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .btn-primary { background: #e2a84b; color: #1a1a2e; }
+    .btn-success { background: #4caf50; color: #fff; }
+    .btn-danger  { background: #e74c3c; color: #fff; }
+    .btn-info    { background: #3498db; color: #fff; }
+
+    .stats {
+      font-size: 0.85rem;
+      line-height: 1.9;
+    }
+    .stats span { color: #e2a84b; font-weight: bold; }
+
+    #canvas-wrapper {
+      background: #16213e;
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    canvas {
+      border: 2px solid #2a2a5e;
+      border-radius: 4px;
+      display: block;
+    }
+
+    #histogram {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    #log {
+      font-size: 0.75rem;
+      color: #e74c3c;
+      margin-top: 4px;
+      min-height: 18px;
+    }
+
+    .speed-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .speed-row label { margin: 0; flex: 1; }
+    .speed-row input { width: 70px; margin: 0; }
+  </style>
+</head>
+<body>
+
+<h1> Simulación de Incendios Forestales - LR </h1>
+
+<div class="container">
+
+  <!-- Panel izquierdo: controles -->
+  <div class="panel">
+    <h2>Nueva simulación</h2>
+
+    <label>Tamaño (20–200)</label>
+    <input type="number" id="inp-size" value="80" min="20" max="200">
+
+    <label>p — prob. crecimiento árbol</label>
+    <input type="number" id="inp-p" value="0.05" min="0" max="1" step="0.001">
+
+    <label>f — prob. rayo</label>
+    <input type="number" id="inp-f" value="0.001" min="0" max="1" step="0.0001">
+
+    <button class="btn-primary" onclick="createSimulation()">Crear simulación</button>
+    <div id="log"></div>
+
+    <hr style="border-color:#2a2a5e; margin: 14px 0;">
+
+    <h2>Parámetros por ciudad</h2>
+    <label>Ciudad</label>
+    <input type="text" id="inp-city" placeholder="ej. Madrid">
+    <button class="btn-info" onclick="fetchWeather()">Obtener p y f del clima</button>
+
+    <hr style="border-color:#2a2a5e; margin: 14px 0;">
+
+    <h2>Panel de control</h2>
+    <button class="btn-success" onclick="stepOnce()" id="btn-step">Paso a paso</button>
+
+    <div class="speed-row">
+      <label>Velocidad auto (ms)</label>
+      <input type="number" id="inp-speed" value="100" min="50" max="2000" step="50">
+    </div>
+
+    <button class="btn-success" onclick="toggleAuto()" id="btn-auto">▶ Automático</button>
+    <button class="btn-danger"  onclick="deleteSimulation()" id="btn-delete">🗑 Eliminar</button>
+
+    <hr style="border-color:#2a2a5e; margin: 14px 0;">
+
+    <h2>Ajustar p / f en vivo</h2>
+    <label>Nuevo p</label>
+    <input type="number" id="inp-live-p" step="0.001" min="0" max="1">
+    <label>Nuevo f</label>
+    <input type="number" id="inp-live-f" step="0.0001" min="0" max="1">
+    <button class="btn-info" onclick="patchParams()">Aplicar cambios</button>
+  </div>
+
+  <!-- Centro: canvas -->
+  <div id="canvas-wrapper">
+    <canvas id="grid-canvas" width="600" height="600"></canvas>
+    <div id="histogram">
+      <canvas id="hist-canvas" width="600" height="160"></canvas>
+    </div>
+  </div>
+
+  <!-- Panel derecho: estadísticas -->
+  <div class="panel">
+    <h2>Estadísticas</h2>
+    <div class="stats">
+      <div>UUID: <span id="stat-id">—</span></div>
+      <div>Tamaño: <span id="stat-size">—</span></div>
+      <div>p: <span id="stat-p">—</span></div>
+      <div>f: <span id="stat-f">—</span></div>
+      <div>Pasos ejecutados: <span id="stat-steps">—</span></div>
+      <div>Densidad de árboles: <span id="stat-density">—</span></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  // ─── Estado global ────────────────────────────────────────────────
+  let simId = null;
+  let autoInterval = null;
+  const CELL_SIZE = 6;
+
+  const canvas  = document.getElementById('grid-canvas');
+  const ctx     = canvas.getContext('2d');
+  const hCanvas = document.getElementById('hist-canvas');
+  const hCtx    = hCanvas.getContext('2d');
+
+  // ─── Utilidades ───────────────────────────────────────────────────
+  function log(msg, color = '#e74c3c') {
+    const el = document.getElementById('log');
+    el.style.color = color;
+    el.textContent = msg;
+  }
+
+  function setStats(data) {
+    document.getElementById('stat-id').textContent      = data.id;
+    document.getElementById('stat-size').textContent    = `${data.size}×${data.size}`;
+    document.getElementById('stat-p').textContent       = data.p;
+    document.getElementById('stat-f').textContent       = data.f;
+    document.getElementById('stat-steps').textContent   = data.steps_executed;
+    document.getElementById('stat-density').textContent = (data.tree_density * 100).toFixed(1) + '%';
+  }
+
+  // ─── Render del canvas ───────────────────────────────────────────
+  function renderGrid(grid) {
+    const size = grid.length;
+    const cellPx = Math.floor(600 / size);
+    canvas.width  = cellPx * size;
+    canvas.height = cellPx * size;
+
+    for (let i = 0; i < size; i++) {
+      for (let j = 0; j < size; j++) {
+        const v = grid[i][j];
+        ctx.fillStyle = v === 0 ? '#111' : v === 1 ? '#2ecc71' : '#e67e22';
+        ctx.fillRect(j * cellPx, i * cellPx, cellPx, cellPx);
+      }
+    }
+  }
+
+  // ─── Render del histograma ───────────────────────────────────────
+  function renderHistogram(histogram) {
+    hCtx.clearRect(0, 0, hCanvas.width, hCanvas.height);
+    hCtx.fillStyle = '#16213e';
+    hCtx.fillRect(0, 0, hCanvas.width, hCanvas.height);
+
+    const entries = Object.entries(histogram)
+      .map(([k, v]) => [parseInt(k), v])
+      .sort((a, b) => a[0] - b[0]);
+
+    if (entries.length === 0) return;
+
+    const maxVal = Math.max(...entries.map(e => e[1]));
+    const barW   = Math.max(2, Math.floor(hCanvas.width / entries.length) - 1);
+    const H      = hCanvas.height - 20;
+
+    hCtx.fillStyle = '#e2a84b';
+    hCtx.font = '11px monospace';
+    hCtx.fillText('Histograma de incendios (tamaño → frecuencia)', 8, 14);
+
+    entries.forEach(([size, count], idx) => {
+      const barH = Math.round((count / maxVal) * (H - 20));
+      const x    = idx * (barW + 1);
+      const y    = H - barH;
+      hCtx.fillStyle = `hsl(${30 + size * 2}, 80%, 55%)`;
+      hCtx.fillRect(x, y, barW, barH);
+    });
+  }
+
+  // ─── API calls ────────────────────────────────────────────────────
+  async function createSimulation() {
+    const size = parseInt(document.getElementById('inp-size').value);
+    const p    = parseFloat(document.getElementById('inp-p').value);
+    const f    = parseFloat(document.getElementById('inp-f').value);
+
+    try {
+      const res = await fetch('/api/simulations/', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({size, p, f}),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        log('Error: ' + JSON.stringify(err));
+        return;
+      }
+      const data = await res.json();
+      simId = data.id;
+      log('Simulación creada ✓', '#2ecc71');
+      renderGrid(data.grid);
+      renderHistogram(data.fire_histogram);
+      setStats(data);
+    } catch (e) {
+      log('Error de red: ' + e.message);
+    }
+  }
+
+  async function stepOnce() {
+    if (!simId) { log('Crea una simulación primero.'); return; }
+    const res  = await fetch(`/api/simulations/${simId}/step/`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({steps: 1}),
+    });
+    const data = await res.json();
+    renderGrid(data.grid);
+    renderHistogram(data.fire_histogram);
+    setStats(data);
+  }
+
+  function toggleAuto() {
+    const btn = document.getElementById('btn-auto');
+    if (autoInterval) {
+      clearInterval(autoInterval);
+      autoInterval = null;
+      btn.textContent = '▶ Automático';
+    } else {
+      const speed = parseInt(document.getElementById('inp-speed').value) || 100;
+      autoInterval = setInterval(stepOnce, speed);
+      btn.textContent = '⏸ Pausar';
+    }
+  }
+
+  async function deleteSimulation() {
+    if (!simId) return;
+    if (autoInterval) { clearInterval(autoInterval); autoInterval = null; }
+    await fetch(`/api/simulations/${simId}/`, { method: 'DELETE' });
+    simId = null;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    hCtx.clearRect(0, 0, hCanvas.width, hCanvas.height);
+    ['stat-id','stat-size','stat-p','stat-f','stat-steps','stat-density']
+      .forEach(id => document.getElementById(id).textContent = '—');
+    log('Simulación eliminada.', '#aaa');
+    document.getElementById('btn-auto').textContent = '▶ Automático';
+  }
+
+  async function patchParams() {
+    if (!simId) { log('Crea una simulación primero.'); return; }
+    const body = {};
+    const pVal = parseFloat(document.getElementById('inp-live-p').value);
+    const fVal = parseFloat(document.getElementById('inp-live-f').value);
+    if (!isNaN(pVal)) body.p = pVal;
+    if (!isNaN(fVal)) body.f = fVal;
+    const res  = await fetch(`/api/simulations/${simId}/`, {
+      method: 'PATCH',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    setStats(data);
+    log('Parámetros actualizados ✓', '#2ecc71');
+  }
+
+  async function fetchWeather() {
+    const city = document.getElementById('inp-city').value.trim();
+    if (!city) { log('Introduce una ciudad.'); return; }
+    try {
+      const res  = await fetch(`/api/weather/?city=${encodeURIComponent(city)}`);
+      const data = await res.json();
+      if (!res.ok) { log('Error: ' + data.error); return; }
+      document.getElementById('inp-p').value = data.p;
+      document.getElementById('inp-f').value = data.f;
+      log(`Clima en ${city}: ${data.weather.temperature}°C, viento ${data.weather.windspeed} km/h, humedad ${data.weather.relativehumidity}% → p=${data.p}, f=${data.f}`, '#3498db');
+    } catch (e) {
+      log('Error de red: ' + e.message);
+    }
+  }
+</script>
+</body>
+</html>
